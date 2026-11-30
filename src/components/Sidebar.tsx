@@ -26,6 +26,13 @@ import { ExportManager } from "./ExportManager";
 import { BackupManager } from "./BackupManager";
 import { SettingsPanel } from "./SettingsPanel";
 import { VersionNotices } from "./VersionNotices";
+import { Icon } from "./Icon";
+import { isMobile, setMobileView } from "../layout";
+
+/** On mobile, picking a scope in the menu jumps to the (filtered) notes list. */
+function showListOnMobile(): void {
+  if (isMobile.value) setMobileView("list");
+}
 
 interface SidebarProps {
   onShowApiKeys?: () => void;
@@ -69,16 +76,16 @@ export function Sidebar(props: SidebarProps) {
     <aside class="sidebar">
       <div class="sidebar-head">
         <span class="brand">Notetion</span>
-        <button class="btn primary small" onClick={() => void createNote()} disabled={trashMode.value}>
-          + {t("newNote")}
+        <button class="btn primary small new-note-btn" onClick={() => void createNote()} disabled={trashMode.value}>
+          <Icon name="plus" size={16} /> {t("newNote")}
         </button>
       </div>
 
       <div class="sidebar-scroll">
       <div class="section-label">
         <span>{t("folders")}</span>
-        <button class="btn ghost tiny" title={t("newFolder")} onClick={() => setAddingFolder((v) => !v)}>
-          +
+        <button class="btn ghost tiny icon-btn" title={t("newFolder")} aria-label={t("newFolder")} onClick={() => setAddingFolder((v) => !v)}>
+          <Icon name="plus" size={16} />
         </button>
       </div>
 
@@ -99,7 +106,10 @@ export function Sidebar(props: SidebarProps) {
       <nav class="folder-list">
         <button
           class={!trashMode.value && activeFolderId.value === null && activeTag.value === null ? "scope active" : "scope"}
-          onClick={() => void selectFolder(null)}
+          onClick={() => {
+            void selectFolder(null);
+            showListOnMobile();
+          }}
           onDragOver={(e) => {
             e.preventDefault();
           }}
@@ -109,7 +119,7 @@ export function Sidebar(props: SidebarProps) {
             if (noteId) void onDropFolder(null, noteId);
           }}
         >
-          🗂️ {t("allNotes")}
+          <Icon name="inbox" size={16} /> <span class="folder-name">{t("allNotes")}</span>
         </button>
 
         {folders.value.map((f) => (
@@ -127,34 +137,45 @@ export function Sidebar(props: SidebarProps) {
           >
             <button
               class={!trashMode.value && activeFolderId.value === f.id ? "scope active" : "scope"}
-              onClick={() => void selectFolder(f.id)}
+              onClick={() => {
+                void selectFolder(f.id);
+                showListOnMobile();
+              }}
             >
-              📁 <span class="folder-name">{f.name}</span>
+              <Icon name="folder" size={16} /> <span class="folder-name">{f.name}</span>
             </button>
             <button
               class="scope-del"
               title={t("renameFolder")}
+              aria-label={t("renameFolder")}
               onClick={() => {
                 const next = prompt(t("folderRenamePrompt"), f.name);
                 if (next && next.trim() && next.trim() !== f.name) void renameFolder(f.id, next);
               }}
             >
-              ✎
+              <Icon name="rename" size={15} />
             </button>
             <button
               class="scope-del"
               title={t("deleteNote")}
+              aria-label={t("deleteNote")}
               onClick={() => {
                 if (confirm(t("folderDeleteConfirm", { name: f.name }))) void removeFolder(f.id);
               }}
             >
-              ×
+              <Icon name="trash" size={15} />
             </button>
           </div>
         ))}
 
-        <button class={trashMode.value ? "scope active" : "scope"} onClick={() => void selectTrash()}>
-          ️ {t("trash")}
+        <button
+          class={trashMode.value ? "scope active" : "scope"}
+          onClick={() => {
+            void selectTrash();
+            showListOnMobile();
+          }}
+        >
+          <Icon name="trash" size={16} /> <span class="folder-name">{t("trash")}</span>
         </button>
       </nav>
 
@@ -167,7 +188,10 @@ export function Sidebar(props: SidebarProps) {
           <button
             key={tg.name}
             class={!trashMode.value && activeTag.value === tg.name ? "tag-chip active" : "tag-chip"}
-            onClick={() => void selectTag(tg.name)}
+            onClick={() => {
+              void selectTag(tg.name);
+              showListOnMobile();
+            }}
           >
             #{tg.name} <span class="tag-count">{tg.count}</span>
           </button>
@@ -177,79 +201,73 @@ export function Sidebar(props: SidebarProps) {
 
       <footer class="sidebar-foot">
         <div class="foot-user">
+          <span class="avatar" aria-hidden="true">
+            {(account.value?.username ?? "?").slice(0, 1).toUpperCase()}
+          </span>
           <span class="who" title={account.value?.username}>
             {account.value?.username}
           </span>
-          <button class="btn small" onClick={() => void logout()}>
-            {t("signOut")}
+          <button class="btn ghost small icon-btn" title={t("signOut")} aria-label={t("signOut")} onClick={() => void logout()}>
+            <Icon name="logout" />
           </button>
         </div>
         <div class="foot-btns">
           <button
-            class="btn ghost small"
+            class="btn ghost icon-btn"
             title={t("language")}
+            aria-label={t("language")}
             onClick={() => void changeLocale(locale.value === "zh-TW" ? "en" : "zh-TW")}
           >
-            {locale.value === "zh-TW" ? "EN" : "中"}
-          </button>
-          <button class="btn ghost small" title={t("theme")} onClick={() => void changeTheme(nextTheme())}>
-            {theme.value === "dark" ? "🌙" : theme.value === "light" ? "☀️" : "🖥️"}
+            <span class="lang-glyph">{locale.value === "zh-TW" ? "EN" : "中"}</span>
           </button>
           <button
-            class={`btn ghost small ${focusMode.value ? "on" : ""}`}
-            title="Focus mode"
+            class="btn ghost icon-btn"
+            title={`${t("theme")}: ${t(theme.value)}`}
+            aria-label={t("theme")}
+            onClick={() => void changeTheme(nextTheme())}
+          >
+            <Icon name={theme.value === "dark" ? "moon" : theme.value === "light" ? "sun" : "monitor"} />
+          </button>
+          <button
+            class={`btn ghost icon-btn ${focusMode.value ? "on" : ""}`}
+            title={t("focusMode")}
+            aria-label={t("focusMode")}
+            aria-pressed={focusMode.value}
             onClick={() => (focusMode.value = !focusMode.value)}
           >
-            🎯
+            <Icon name="target" />
           </button>
           <button
-            class={`btn ghost small ${typewriterMode.value ? "on" : ""}`}
-            title="Typewriter mode"
+            class={`btn ghost icon-btn ${typewriterMode.value ? "on" : ""}`}
+            title={t("typewriterMode")}
+            aria-label={t("typewriterMode")}
+            aria-pressed={typewriterMode.value}
             onClick={() => (typewriterMode.value = !typewriterMode.value)}
           >
-            ⌨️
+            <Icon name="keyboard" />
           </button>
           <button
-            class={`btn ghost small ${showGraph ? "on" : ""}`}
-            title="Graph view"
+            class={`btn ghost icon-btn ${showGraph ? "on" : ""}`}
+            title={t("graphView")}
+            aria-label={t("graphView")}
             onClick={() => setShowGraph((v) => !v)}
           >
-            ️
+            <Icon name="graph" />
           </button>
-          <button
-            class="btn ghost small"
-            title="API Keys"
-            onClick={() => props.onShowApiKeys?.()}
-          >
-            
+          <button class="btn ghost icon-btn" title="API Keys" aria-label="API Keys" onClick={() => props.onShowApiKeys?.()}>
+            <Icon name="key" />
           </button>
-          <button
-            class="btn ghost small"
-            title="Export"
-            onClick={() => setShowExport(true)}
-          >
-            📤
+          <button class="btn ghost icon-btn" title={t("exportTitle")} aria-label={t("exportTitle")} onClick={() => setShowExport(true)}>
+            <Icon name="upload" />
           </button>
-          <button
-            class="btn ghost small"
-            title="Backups"
-            onClick={() => setShowBackup(true)}
-          >
-            💾
+          <button class="btn ghost icon-btn" title={t("backupsTitle")} aria-label={t("backupsTitle")} onClick={() => setShowBackup(true)}>
+            <Icon name="database" />
           </button>
-          <button
-            class="btn ghost small"
-            title="Settings"
-            onClick={() => setShowSettings(true)}
-          >
-            ⚙️
+          <button class="btn ghost icon-btn" title={t("settings")} aria-label={t("settings")} onClick={() => setShowSettings(true)}>
+            <Icon name="settings" />
           </button>
-          <button
-            class="btn ghost small"
-            title="What's New"
-            onClick={() => setShowNotices(true)}
-          >
-            📢
+          <button class="btn ghost icon-btn" title={t("whatsNew")} aria-label={t("whatsNew")} onClick={() => setShowNotices(true)}>
+            <Icon name="megaphone" />
           </button>
         </div>
       </footer>

@@ -11,7 +11,7 @@ export const notesRoutes = new Hono<AppEnv>();
 notesRoutes.use("*", requireAuth);
 
 /** Notify SyncHub when a note changes. */
-async function notifySyncHub(env: Env, accountId: string, noteId: string, action: "create" | "update" | "delete" | "restore"): Promise<void> {
+export async function notifySyncHub(env: Env, accountId: string, noteId: string, action: "create" | "update" | "delete" | "restore"): Promise<void> {
   try {
     const syncHub = env.SYNC_HUB;
     const id = syncHub.idFromName(accountId);
@@ -20,6 +20,27 @@ async function notifySyncHub(env: Env, accountId: string, noteId: string, action
     await (stub as any).notify(accountId, { type: "note", id: noteId, action, timestamp: now() });
   } catch (err) {
     console.error("[notes] SyncHub notify failed:", err);
+  }
+}
+
+/**
+ * Derived data that must follow every content change, whoever made it (the app or an MCP / API
+ * client): body tags, wiki links and the semantic-search embedding.
+ */
+export async function afterContentChange(env: Env, accountId: string, noteId: string, content: string): Promise<void> {
+  await syncNoteTags(env.DB, accountId, noteId, extractTags(content));
+  await syncWikiLinks(env.DB, accountId, noteId, content);
+  if (env.EMBEDDING_QUEUE) {
+    try {
+      await env.EMBEDDING_QUEUE.send({ noteId, accountId, content });
+      return;
+    } catch (err) {
+      console.error("[notes] Queue enqueue failed:", err);
+    }
+  }
+  if (env.AI) {
+    const embedding = await generateEmbedding(env, content);
+    if (embedding) await storeEmbedding(env.DB, noteId, embedding, EMBEDDING_MODEL);
   }
 }
 
@@ -166,28 +187,7 @@ notesRoutes.post("/", async (c) => {
     .bind(id, accountId, folderId, title, content, ts)
     .run();
 
-  await syncNoteTags(c.env.DB, accountId, id, extractTags(content));
-  await syncWikiLinks(c.env.DB, accountId, id, content);
-
-  // Enqueue embedding generation (async via queue, or sync fallback).
-  if (c.env.EMBEDDING_QUEUE) {
-    try {
-      await c.env.EMBEDDING_QUEUE.send({ noteId: id, accountId, content });
-    } catch (err) {
-      console.error("[notes] Queue enqueue failed:", err);
-      // Fallback: generate embedding synchronously.
-      const embedding = await generateEmbedding(c.env, content);
-      if (embedding) {
-        await storeEmbedding(c.env.DB, id, embedding, EMBEDDING_MODEL);
-      }
-    }
-  } else if (c.env.AI) {
-    // No queue configured, generate synchronously.
-    const embedding = await generateEmbedding(c.env, content);
-    if (embedding) {
-      await storeEmbedding(c.env.DB, id, embedding, EMBEDDING_MODEL);
-    }
-  }
+  await afterContentChange(c.env, accountId, id, content);
 
   const note = await fetchNote(c.env.DB, accountId, id);
   const tags = await fetchNoteTags(c.env.DB, accountId, id);
@@ -269,28 +269,7 @@ notesRoutes.patch("/:id", async (c) => {
     return c.json({ error: "version_conflict", current_version: fresh?.version ?? null, note: fresh }, 409);
   }
 
-  if (content !== current.content) {
-    await syncNoteTags(db, accountId, id, extractTags(content));
-    await syncWikiLinks(db, accountId, id, content);
-
-    // Enqueue embedding generation.
-    if (c.env.EMBEDDING_QUEUE) {
-      try {
-        await c.env.EMBEDDING_QUEUE.send({ noteId: id, accountId, content });
-      } catch (err) {
-        console.error("[notes] Queue enqueue failed:", err);
-        const embedding = await generateEmbedding(c.env, content);
-        if (embedding) {
-          await storeEmbedding(c.env.DB, id, embedding, EMBEDDING_MODEL);
-        }
-      }
-    } else if (c.env.AI) {
-      const embedding = await generateEmbedding(c.env, content);
-      if (embedding) {
-        await storeEmbedding(c.env.DB, id, embedding, EMBEDDING_MODEL);
-      }
-    }
-  }
+  if (content !== current.content) await afterContentChange(c.env, accountId, id, content);
   const note = await fetchNote(db, accountId, id);
   const tags = await fetchNoteTags(db, accountId, id);
   await notifySyncHub(c.env, accountId, id, "update");

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 
 interface ApiKey {
   id: string;
@@ -22,6 +22,9 @@ export function ApiKeyManager() {
   const [newKeyExpiresDays, setNewKeyExpiresDays] = useState<number | null>(null);
   const [createdKey, setCreatedKey] = useState<ApiKeyWithToken | null>(null);
   const [loading, setLoading] = useState(false);
+  /** null = unknown yet; false = the server answered 404 because ENABLE_MCP_OAUTH is off. */
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const mcpUrl = `${location.origin}/mcp`;
 
   useEffect(() => {
     loadKeys();
@@ -32,8 +35,10 @@ export function ApiKeyManager() {
     try {
       const res = await api.getApiKeys();
       setKeys(res.keys);
+      setEnabled(true);
     } catch (err) {
-      console.error("load api keys failed", err);
+      if (err instanceof ApiError && err.status === 404) setEnabled(false);
+      else console.error("load api keys failed", err);
     } finally {
       setLoading(false);
     }
@@ -73,7 +78,21 @@ export function ApiKeyManager() {
 
   return (
     <div class="api-key-manager">
-      <h2>API Keys</h2>
+      {enabled === false && (
+        <div class="mcp-hint warn">
+          <strong>MCP / API access is turned off on this server.</strong> Set the variable{" "}
+          <code>ENABLE_MCP_OAUTH=true</code> (Cloudflare → Worker → Settings → Variables, or <code>vars</code> in{" "}
+          <code>wrangler.jsonc</code>) and redeploy, then create a key here.
+        </div>
+      )}
+      {enabled && (
+        <div class="mcp-hint">
+          MCP endpoint (Streamable HTTP): <code>{mcpUrl}</code>
+          <br />
+          Header: <code>Authorization: Bearer &lt;token&gt;</code> · e.g.{" "}
+          <code>claude mcp add --transport http notetion {mcpUrl} --header "Authorization: Bearer ink_…"</code>
+        </div>
+      )}
 
       {createdKey && (
         <div class="created-key-notice">
@@ -116,7 +135,7 @@ export function ApiKeyManager() {
             setNewKeyExpiresDays(val ? parseInt(val, 10) : null);
           }}
         />
-        <button class="btn primary" onClick={createKey} disabled={!newKeyName.trim()}>
+        <button class="btn primary" onClick={createKey} disabled={!newKeyName.trim() || enabled === false}>
           Create Key
         </button>
       </div>

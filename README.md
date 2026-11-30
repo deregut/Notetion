@@ -139,3 +139,32 @@ and paste each file from `migrations/` in numeric order (0001 … 0009). Prefer 
 ## MCP / OAuth / API keys (disabled by default)
 The `/mcp`, `/oauth`, `/api/oauth` and `/api/api-keys` endpoints only serve external tools and return 404 unless
 `ENABLE_MCP_OAUTH` is `"true"` (set it under `vars` in `wrangler.jsonc`, or in `.dev.vars` locally).
+
+### Using the MCP server
+`POST /mcp` is a Model Context Protocol server (JSON-RPC 2.0, Streamable HTTP transport, stateless, JSON responses).
+
+1. Set `ENABLE_MCP_OAUTH=true` (dashboard: Worker → Settings → Variables and Secrets, or `vars` in `wrangler.jsonc`) and redeploy.
+2. In the app: sidebar → key icon (API Keys) → create a key (`read`, plus `write` / `delete` if the AI may edit / trash notes). Copy the `ink_…` token.
+3. Point an MCP client at `https://<your-worker>/mcp` with the header `Authorization: Bearer ink_…`:
+
+```sh
+# Claude Code
+claude mcp add --transport http notetion https://notetion.<sub>.workers.dev/mcp --header "Authorization: Bearer ink_..."
+```
+
+```jsonc
+// Cursor (~/.cursor/mcp.json) / other clients that accept remote servers with headers
+{ "mcpServers": { "notetion": { "url": "https://notetion.<sub>.workers.dev/mcp", "headers": { "Authorization": "Bearer ink_..." } } } }
+
+// Claude Desktop (stdio only) via the mcp-remote bridge
+{ "mcpServers": { "notetion": { "command": "npx", "args": ["mcp-remote", "https://notetion.<sub>.workers.dev/mcp", "--header", "Authorization: Bearer ink_..."] } } }
+```
+
+Tools: `search_notes`, `list_notes`, `read_note` (10k-char chunks), `list_folders`, `create_note`, `update_note`
+(pass `base_version` to avoid overwriting newer edits), `append_to_note`, `delete_note` (to trash). Writes go through
+the same pipeline as the app: version snapshot (source `api`, restorable in Version history), tags, wiki links,
+embeddings and live sync. The older REST endpoints (`/mcp/notes…`, `/mcp/search`) still work with the same key.
+
+Not implemented yet: OAuth discovery metadata (`/.well-known/oauth-protected-resource`, dynamic client registration),
+so clients that only connect through OAuth (e.g. claude.ai custom connectors) cannot use it; use a client that sends a
+Bearer header.

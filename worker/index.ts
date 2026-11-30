@@ -24,7 +24,8 @@ export { SyncHub } from "./do/sync-hub";
 // because the existing Durable Object migration (wrangler.jsonc "v1") declares this class.
 export { CredentialVault } from "./do/credential-vault";
 
-const app = new Hono<AppEnv>();
+// strict: false so "/mcp/" (trailing slash, as some MCP clients send it) reaches the same handler as "/mcp".
+const app = new Hono<AppEnv>({ strict: false });
 
 // Baseline hardening for everything the Worker itself serves (/api, /s, /oauth, /mcp).
 app.use("*", async (c, next) => {
