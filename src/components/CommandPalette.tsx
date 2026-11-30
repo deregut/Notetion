@@ -47,10 +47,13 @@ export function CommandPalette(props: Props) {
 
   useEffect(() => {
     if (props.open) {
+      setTimeout(() => inputRef.current?.focus(), 50);
+    } else {
+      // Reset on close, not on open: resetting after the palette appeared could wipe what the
+      // user already started typing (the effect runs a frame after the input is shown).
       setQuery("");
       setResults([]);
       setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [props.open]);
 
