@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import type { Note } from "../api";
-import { folders, purgeNote, refreshLists, restoreNote, trashNote, updateNoteMeta } from "../store";
+import { createNote, folders, purgeNote, refreshLists, restoreNote, trashNote, updateNoteMeta } from "../store";
 import { relTime, t } from "../i18n";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { PreviewPane } from "./PreviewPane";
@@ -9,9 +9,11 @@ import { OutlinePanel } from "./OutlinePanel";
 import { VersionHistory } from "./VersionHistory";
 import { BacklinksPanel } from "./BacklinksPanel";
 import { ShareManager } from "./ShareManager";
-import { closeNote, cycleLayout, dualPane, setDualPane, type PaneState } from "../panes";
+import { closeNote, cycleLayout, dualPane, setDualPane, setPaneLayout, type PaneState } from "../panes";
 import { AutosaveController, type SaveState, type SavedNote } from "../autosave";
 import { signal } from "@preact/signals";
+import { isMobile, setMobileView } from "../layout";
+import { Icon } from "./Icon";
 
 interface Props {
   pane: PaneState;
@@ -45,14 +47,16 @@ function conflictFrom(err: unknown): SavedNote | null {
  */
 export function EditorPane(props: Props) {
   const noteId = props.pane.noteId;
-  const layout = props.pane.layout;
+  const mobile = isMobile.value;
+  // Phones have no room for editor + preview side by side: "split" falls back to editing there.
+  const layout = mobile && props.pane.layout === "split" ? "edit" : props.pane.layout;
 
   const [note, setNote] = useState<Note | null>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [loadError, setLoadError] = useState(false);
-  const [showOutline, setShowOutline] = useState(true);
+  const [showOutline, setShowOutline] = useState(!isMobile.value); // on phones the outline is an overlay, closed by default
   const [syncScroll, setSyncScroll] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -275,8 +279,13 @@ export function EditorPane(props: Props) {
     return (
       <div class="editor-pane">
         <div class="editor-empty">
-          <div class="editor-empty-mark">📝</div>
+          <div class="editor-empty-mark">
+            <Icon name="notes" size={44} />
+          </div>
           <p>{t("noSelection")}</p>
+          <button class="btn primary small new-note-btn" onClick={() => void createNote()}>
+            <Icon name="plus" size={16} /> {t("newNote")}
+          </button>
         </div>
       </div>
     );
@@ -308,6 +317,11 @@ export function EditorPane(props: Props) {
   return (
     <div class="editor-pane">
       <div class="editor-toolbar">
+        {mobile && (
+          <button class="btn ghost small icon-btn back-btn" title={t("back")} aria-label={t("back")} onClick={() => setMobileView("list")}>
+            <Icon name="back" size={22} />
+          </button>
+        )}
         <span class={`save-state ${saveState}`}>{saveLabel}</span>
         {saveState === "conflict" && (
           <>
@@ -320,29 +334,49 @@ export function EditorPane(props: Props) {
           </>
         )}
         <div class="toolbar-spacer" />
-        <button
-          class="btn ghost small"
-          title={`Layout: ${layout}`}
-          onClick={() => cycleLayout(props.pane.id as "left" | "right")}
-        >
-          {layout === "edit" ? "✎" : layout === "split" ? "⇔" : "◉"}
-        </button>
-        {props.pane.id === "left" ? (
+        <div class="toolbar-actions">
+        {mobile ? (
           <button
-            class={`btn ghost small ${dualPane.value ? "on" : ""}`}
-            title={dualPane.value ? "Close second pane" : "Open second pane (side by side)"}
-            onClick={() => setDualPane(!dualPane.value)}
+            class={`btn ghost small icon-btn ${layout === "preview" ? "on" : ""}`}
+            title={layout === "preview" ? t("layoutEdit") : t("layoutPreview")}
+            aria-label={layout === "preview" ? t("layoutEdit") : t("layoutPreview")}
+            onClick={() => setPaneLayout(props.pane.id as "left" | "right", layout === "preview" ? "edit" : "preview")}
           >
-            ◫
+            <Icon name={layout === "preview" ? "edit" : "eye"} />
           </button>
         ) : (
-          <button class="btn ghost small" title="Close this pane" onClick={() => setDualPane(false)}>
-            ✕
+          <button
+            class="btn ghost small icon-btn"
+            title={layout === "edit" ? t("layoutEdit") : layout === "split" ? t("layoutSplit") : t("layoutPreview")}
+            aria-label={layout === "edit" ? t("layoutEdit") : layout === "split" ? t("layoutSplit") : t("layoutPreview")}
+            onClick={() => cycleLayout(props.pane.id as "left" | "right")}
+          >
+            <Icon name={layout === "edit" ? "edit" : layout === "split" ? "split" : "eye"} />
           </button>
         )}
+        {!mobile &&
+          (props.pane.id === "left" ? (
+            <button
+              class={`btn ghost small icon-btn ${dualPane.value ? "on" : ""}`}
+              title={dualPane.value ? t("closeSecondPane") : t("openSecondPane")}
+              aria-label={dualPane.value ? t("closeSecondPane") : t("openSecondPane")}
+              onClick={() => setDualPane(!dualPane.value)}
+            >
+              <Icon name="columns" />
+            </button>
+          ) : (
+            <button class="btn ghost small icon-btn" title={t("closeSecondPane")} aria-label={t("closeSecondPane")} onClick={() => setDualPane(false)}>
+              <Icon name="close" />
+            </button>
+          ))}
         {showEditor && (
-          <button class={`btn ghost small ${showOutline ? "on" : ""}`} title="Outline" onClick={() => setShowOutline((v) => !v)}>
-            ☰
+          <button
+            class={`btn ghost small icon-btn ${showOutline ? "on" : ""}`}
+            title={t("outline")}
+            aria-label={t("outline")}
+            onClick={() => setShowOutline((v) => !v)}
+          >
+            <Icon name="outline" />
           </button>
         )}
         {inTrash && (
@@ -365,6 +399,7 @@ export function EditorPane(props: Props) {
             <select
               class="folder-select"
               title={t("moveToFolder")}
+              aria-label={t("moveToFolder")}
               value={note.folder_id ?? ""}
               onChange={(e) => void moveToFolder(e.currentTarget.value || null)}
             >
@@ -375,28 +410,48 @@ export function EditorPane(props: Props) {
                 </option>
               ))}
             </select>
-            <button class="btn ghost small" title="Share" onClick={() => setShowShareManager(true)}>
-              🔗
-            </button>
-            <button class="btn ghost small" title="Version history" onClick={() => void (ctrlRef.current?.flush() ?? Promise.resolve()).then(() => setShowVersionHistory(true))}>
-              🕒
-            </button>
-            <button class="btn ghost small" title={t("favorite")} onClick={() => void toggleFlag("favorite")}>
-              {note.favorite ? "★" : "☆"}
-            </button>
-            <button class="btn ghost small" title={t("pin")} onClick={() => void toggleFlag("pinned")}>
-              {note.pinned ? "📌" : "📍"}
+            <button class="btn ghost small icon-btn" title={t("share")} aria-label={t("share")} onClick={() => setShowShareManager(true)}>
+              <Icon name="link" />
             </button>
             <button
-              class="btn ghost small danger"
+              class="btn ghost small icon-btn"
+              title={t("versionHistory")}
+              aria-label={t("versionHistory")}
+              onClick={() => void (ctrlRef.current?.flush() ?? Promise.resolve()).then(() => setShowVersionHistory(true))}
+            >
+              <Icon name="history" />
+            </button>
+            <button
+              class={`btn ghost small icon-btn ${note.favorite ? "on" : ""}`}
+              title={t("favorite")}
+              aria-label={t("favorite")}
+              aria-pressed={!!note.favorite}
+              onClick={() => void toggleFlag("favorite")}
+            >
+              <Icon name="star" filled={!!note.favorite} />
+            </button>
+            <button
+              class={`btn ghost small icon-btn ${note.pinned ? "on" : ""}`}
+              title={t("pin")}
+              aria-label={t("pin")}
+              aria-pressed={!!note.pinned}
+              onClick={() => void toggleFlag("pinned")}
+            >
+              <Icon name="pin" filled={!!note.pinned} />
+            </button>
+            <button
+              class="btn ghost small icon-btn danger"
+              title={t("deleteNote")}
+              aria-label={t("deleteNote")}
               onClick={() => {
                 if (confirm(t("deleteConfirm"))) void trashCurrent();
               }}
             >
-              {t("deleteNote")}
+              <Icon name="trash" />
             </button>
           </>
         )}
+        </div>
       </div>
 
       <input
@@ -427,7 +482,7 @@ export function EditorPane(props: Props) {
           </div>
         )}
         {showOutline && showEditor && (
-          <div class="outline-col">
+          <div class="outline-col" onClick={mobile ? () => setShowOutline(false) : undefined}>
             <OutlinePanel
               source={content}
               onJumpToLine={(line) => {

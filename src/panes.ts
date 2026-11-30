@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { isMobile, mobileView, setMobileView } from "./layout";
 
 /** Per-pane layout — each pane can independently be edit / split / preview. */
 export type PaneLayout = "edit" | "split" | "preview";
@@ -55,18 +56,28 @@ export function cycleLayout(pane: "left" | "right"): void {
   target.value = { ...target.value, layout: order[(idx + 1) % order.length] };
 }
 
+export function setPaneLayout(pane: "left" | "right", layout: PaneLayout): void {
+  const target = pane === "left" ? leftPane : rightPane;
+  target.value = { ...target.value, layout };
+}
+
 export function setActive(pane: "left" | "right"): void {
   leftPane.value = { ...leftPane.value, active: pane === "left" };
   rightPane.value = { ...rightPane.value, active: pane === "right" };
 }
 
 export function openNoteInActive(noteId: string): void {
-  const target = leftPane.value.active || !dualPane.value ? leftPane : rightPane;
+  // Mobile shows a single editor: always use the left pane there.
+  const target = leftPane.value.active || !dualPane.value || isMobile.value ? leftPane : rightPane;
   target.value = { ...target.value, noteId };
+  if (isMobile.value) setMobileView("editor");
 }
 
 /** Clear any pane that is showing `noteId` (e.g. after the note was permanently deleted). */
 export function closeNote(noteId: string): void {
+  const wasOpen = leftPane.value.noteId === noteId;
   if (leftPane.value.noteId === noteId) leftPane.value = { ...leftPane.value, noteId: null };
   if (rightPane.value.noteId === noteId) rightPane.value = { ...rightPane.value, noteId: null };
+  // On mobile, leave the now-empty editor and go back to the list.
+  if (wasOpen && isMobile.value && mobileView.value === "editor") setMobileView("list");
 }

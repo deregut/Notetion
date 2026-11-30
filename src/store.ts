@@ -7,6 +7,8 @@ import { setTheme } from "./theme";
 import type { Theme } from "./theme";
 import { cacheNoteLocally, enqueueNoteWrite, enqueueFolderWrite, syncPendingWrites } from "./sync";
 import { wipeCaches, wipeLocalData } from "./privacy";
+import { closeNote, leftPane, openNoteInActive, rightPane } from "./panes";
+import { mobileView } from "./layout";
 
 export const booting = signal(true);
 export const account = signal<Account | null>(null);
@@ -95,6 +97,9 @@ export async function logout(): Promise<void> {
     activeNoteId.value = null;
     activeFolderId.value = null;
     trashMode.value = false;
+    // Do not leave the previous session's notes open in the editor panes.
+    for (const id of [leftPane.value.noteId, rightPane.value.noteId]) if (id) closeNote(id);
+    mobileView.value = "list";
   }
   await Promise.race([wipeLocalData(), new Promise((r) => setTimeout(r, 2000))]);
 }
@@ -125,6 +130,7 @@ export async function createNote(): Promise<void> {
     const res = await api.createNote({ folder_id: trashMode.value ? null : activeFolderId.value });
     await refreshLists();
     activeNoteId.value = res.note.id;
+    openNoteInActive(res.note.id); // open the new note in the editor right away
     // Cache locally.
     if (account.value) {
       await cacheNoteLocally(res.note, account.value.id);
@@ -215,6 +221,7 @@ export async function trashNote(id: string): Promise<void> {
   try {
     await api.deleteNote(id);
     if (activeNoteId.value === id) activeNoteId.value = null;
+    closeNote(id); // a trashed note must not stay open (and editable) in the editor
     await refreshLists();
   } catch (err) {
     if (err instanceof ApiError && !navigator.onLine) {
@@ -222,6 +229,7 @@ export async function trashNote(id: string): Promise<void> {
         n.id === id ? { ...n, deleted_at: Date.now(), purge_at: Date.now() + 30 * 24 * 60 * 60 * 1000 } : n,
       );
       if (activeNoteId.value === id) activeNoteId.value = null;
+      closeNote(id);
       await enqueueNoteWrite("DELETE", id, null);
     } else {
       throw err;

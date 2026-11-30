@@ -1,15 +1,22 @@
-import { activeFolderId, activeTag, folders, notes, trashMode } from "../store";
+import { activeFolderId, activeTag, createNote, folders, notes, trashMode } from "../store";
 import { relTime, t } from "../i18n";
 import { leftPane, openNoteInActive, rightPane, dualPane } from "../panes";
-import { noteListCollapsed, setNoteListCollapsed } from "../layout";
+import { commandPaletteOpen, isMobile, noteListCollapsed, setNoteListCollapsed } from "../layout";
+import { Icon } from "./Icon";
 
 /** Middle column: the notes of the selected folder / tag / trash. Collapsible to a thin rail. */
 export function NoteList() {
-  if (noteListCollapsed.value) {
+  const mobile = isMobile.value;
+  if (noteListCollapsed.value && !mobile) {
     return (
       <aside class="notelist collapsed">
-        <button class="btn ghost small" title={t("showNoteList")} onClick={() => setNoteListCollapsed(false)}>
-          ›
+        <button
+          class="btn ghost small icon-btn"
+          title={t("showNoteList")}
+          aria-label={t("showNoteList")}
+          onClick={() => setNoteListCollapsed(false)}
+        >
+          <Icon name="forward" />
         </button>
       </aside>
     );
@@ -30,9 +37,37 @@ export function NoteList() {
         <span class="notelist-title" title={scope}>
           {scope} <span class="notelist-count">{notes.value.length}</span>
         </span>
-        <button class="btn ghost small" title={t("hideNoteList")} onClick={() => setNoteListCollapsed(true)}>
-          ‹
-        </button>
+        <div class="notelist-actions">
+          <button
+            class="btn ghost small icon-btn"
+            title={`${t("search")} (Ctrl/⌘ K)`}
+            aria-label={t("search")}
+            onClick={() => (commandPaletteOpen.value = true)}
+          >
+            <Icon name="search" />
+          </button>
+          {mobile && (
+            <button
+              class="btn ghost small icon-btn"
+              title={t("newNote")}
+              aria-label={t("newNote")}
+              disabled={trashMode.value}
+              onClick={() => void createNote()}
+            >
+              <Icon name="plus" />
+            </button>
+          )}
+          {!mobile && (
+            <button
+              class="btn ghost small icon-btn"
+              title={t("hideNoteList")}
+              aria-label={t("hideNoteList")}
+              onClick={() => setNoteListCollapsed(true)}
+            >
+              <Icon name="back" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div class="note-list">
@@ -41,14 +76,14 @@ export function NoteList() {
           <button
             key={n.id}
             class={openIds.has(n.id) ? "note-item active" : "note-item"}
-            draggable={!trashMode.value}
+            draggable={!trashMode.value && !mobile}
             onDragStart={(e) => {
               e.dataTransfer?.setData("text/plain", n.id);
             }}
             onClick={() => openNoteInActive(n.id)}
           >
             <span class="note-title">
-              {n.pinned ? "📌 " : ""}
+              {n.pinned ? <Icon name="pin" size={13} class="note-flag" /> : null}
               {n.archived ? "🗄 " : ""}
               {n.title || t("untitled")}
             </span>

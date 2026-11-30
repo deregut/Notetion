@@ -27,6 +27,14 @@ export function CodeMirrorEditor(props: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<EditorHandle | null>(null);
   const lastExternalValueRef = useRef<string>("");
+  /**
+   * Values this editor itself reported through onChange that the parent may still echo back.
+   * The parent re-renders (and this component's effect runs) asynchronously, so with fast typing
+   * the `value` prop can lag a few keystrokes behind the editor. Treating such a stale echo as an
+   * external change used to replace the whole document with an older text, which reverted
+   * characters and jumped the cursor (typed text came out scrambled).
+   */
+  const emittedRef = useRef<Set<string>>(new Set());
   const applyingExternalRef = useRef(false);
   const onChangeRef = useRef(props.onChange);
   onChangeRef.current = props.onChange;
@@ -38,6 +46,9 @@ export function CodeMirrorEditor(props: Props) {
       onChange: (v) => {
         if (applyingExternalRef.current) return; // programmatic setValue, not a user edit
         lastExternalValueRef.current = v;
+        const emitted = emittedRef.current;
+        emitted.add(v);
+        if (emitted.size > 200) emitted.delete(emitted.values().next().value as string);
         onChangeRef.current?.(v);
       },
       readonly: props.readonly,
@@ -56,7 +67,15 @@ export function CodeMirrorEditor(props: Props) {
   useEffect(() => {
     const handle = handleRef.current;
     if (!handle) return;
+    const current = handle.getValue();
+    if (props.value === current) {
+      emittedRef.current.clear(); // parent caught up with the editor
+      lastExternalValueRef.current = props.value;
+      return;
+    }
+    if (emittedRef.current.has(props.value)) return; // stale echo of our own edit, not an external change
     if (props.value !== lastExternalValueRef.current) {
+      emittedRef.current.clear();
       applyingExternalRef.current = true;
       try {
         handle.setValue(props.value);
