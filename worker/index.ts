@@ -17,6 +17,9 @@ import { cronToSchedules } from "./backup-config";
 import { isMcpOauthPath, mcpOauthEnabled } from "./features";
 import { runCleanup } from "./cron";
 import { generateEmbedding, storeEmbedding, EMBEDDING_MODEL } from "./ai";
+import { todoRoutes } from "./todos";
+import { botHookRoutes, botRoutes } from "./bots";
+import { CRON_REMINDERS, runReminders } from "./reminders";
 
 // Durable Object classes must be exported from the Worker entrypoint.
 export { SyncHub } from "./do/sync-hub";
@@ -53,6 +56,9 @@ app.get("/api/health", (c) =>
   c.json({ ok: true, app: "notetion", version: c.env.APP_VERSION ?? "dev", time: Date.now() }),
 );
 
+// Public, signature-verified chat webhooks (Telegram / Slack); off unless their secrets are set.
+// Mounted before "/api" sub-apps whose `use("*", requireAuth)` would otherwise cover /api/hooks too.
+app.route("/api/hooks", botHookRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/notes", notesRoutes);
 app.route("/api/folders", foldersRoutes);
@@ -68,6 +74,8 @@ app.route("/mcp", mcpRoutes);
 app.route("/api/shares", sharesRoutes);
 app.route("/api/export", exportRoutes);
 app.route("/api/backups", backupRoutes);
+app.route("/api/todos", todoRoutes);
+app.route("/api/bots", botRoutes);
 
 // Public share routes (no auth).
 app.route("/s", publicShareRoutes);
@@ -127,6 +135,11 @@ app.onError((err, c) => {
 export default {
   fetch: (request, env, ctx) => app.fetch(request, env, ctx),
   scheduled: async (event, env, ctx) => {
+    // Every-minute trigger: to-do reminders only (cheap: one settings query when nothing is due).
+    if (event.cron === CRON_REMINDERS) {
+      ctx.waitUntil(runReminders(env).then(() => undefined, (err) => console.error("[reminders] run failed", err)));
+      return;
+    }
     // Housekeeping (cheap, idempotent) runs on every trigger.
     ctx.waitUntil(runCleanup(env));
 

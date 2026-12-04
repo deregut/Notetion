@@ -6,6 +6,7 @@ import { extractTags, fetchNoteTags, syncNoteTags } from "./tags";
 import { buildNoteListQuery } from "./note-list";
 import { parseWikiLinks } from "./wiki";
 import { generateEmbedding, storeEmbedding, EMBEDDING_MODEL } from "./ai";
+import { syncReminderIndex } from "./reminder-index";
 
 export const notesRoutes = new Hono<AppEnv>();
 notesRoutes.use("*", requireAuth);
@@ -25,11 +26,16 @@ export async function notifySyncHub(env: Env, accountId: string, noteId: string,
 
 /**
  * Derived data that must follow every content change, whoever made it (the app or an MCP / API
- * client): body tags, wiki links and the semantic-search embedding.
+ * client or a chat bot): body tags, wiki links, the to-do reminder index and the semantic-search embedding.
  */
 export async function afterContentChange(env: Env, accountId: string, noteId: string, content: string): Promise<void> {
   await syncNoteTags(env.DB, accountId, noteId, extractTags(content));
   await syncWikiLinks(env.DB, accountId, noteId, content);
+  try {
+    await syncReminderIndex(env.DB, accountId, noteId, content);
+  } catch (err) {
+    console.error("[notes] reminder index failed:", err); // never block a save on reminders
+  }
   if (env.EMBEDDING_QUEUE) {
     try {
       await env.EMBEDDING_QUEUE.send({ noteId, accountId, content });

@@ -5,6 +5,7 @@ import { locale, setLocale } from "../i18n";
 import { t } from "../i18n";
 import type { Locale } from "../i18n";
 import type { Theme } from "../theme";
+import { TodoBotSettings } from "./TodoBotSettings";
 
 interface Props {
   open: boolean;
@@ -94,6 +95,9 @@ export function SettingsPanel(props: Props) {
               </button>
             </div>
           </div>
+
+          {/* To-dos, reminders and chat bots (saved immediately) */}
+          <TodoBotSettings />
 
           {/* Apply button */}
           <div class="setting-actions">

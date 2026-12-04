@@ -38,7 +38,10 @@ mql()?.addEventListener("change", (e) => {
   isMobile.value = e.matches;
 });
 
-export type MobileView = "nav" | "list" | "editor";
+export type MobileView = "nav" | "list" | "editor" | "todo";
+
+/** Desktop main area: the editor panes, or the To-do view (mobile uses mobileView "todo"). */
+export const mainView = signal<"editor" | "todos">("editor");
 
 /** Which column is visible on mobile. Defaults to the notes list after sign-in. */
 export const mobileView = signal<MobileView>("list");

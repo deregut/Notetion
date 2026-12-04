@@ -5,7 +5,8 @@ import { applyTheme } from "./theme";
 import { LoginPage } from "./components/LoginPage";
 import { Sidebar } from "./components/Sidebar";
 import { NoteList } from "./components/NoteList";
-import { commandPaletteOpen, isMobile, mobileView, noteListCollapsed } from "./layout";
+import { commandPaletteOpen, isMobile, mainView, mobileView, noteListCollapsed } from "./layout";
+import { TodoView } from "./components/TodoView";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { Workspace, focusMode } from "./components/Workspace";
 import { CommandPalette } from "./components/CommandPalette";
@@ -93,7 +94,7 @@ export function App() {
         </button>
       )}
       <main class="main">
-        <Workspace />
+        {!focusMode.value && (mobile ? mobileView.value === "todo" : mainView.value === "todos") ? <TodoView /> : <Workspace />}
       </main>
       {mobile && !focusMode.value && <MobileTabBar />}
       <CommandPalette open={commandPaletteOpen.value} onClose={() => (commandPaletteOpen.value = false)} />

@@ -27,7 +27,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 
 export async function loadSettings(db: D1Database, accountId: string): Promise<Record<string, string>> {
   const { results } = await db
-    .prepare(`SELECT key, value FROM settings WHERE account_id = ?1`)
+    .prepare(`SELECT key, value FROM settings WHERE account_id = ?1 AND key NOT LIKE 'sys:%'`)
     .bind(accountId)
     .all<{ key: string; value: string }>();
   const out: Record<string, string> = {};

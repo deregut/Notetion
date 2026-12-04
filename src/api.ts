@@ -41,6 +41,45 @@ export interface Folder {
 
 export type SettingsMap = Record<string, string>;
 
+export type TodoGroup = "overdue" | "today" | "upcoming" | "nodate" | "done";
+
+export interface Todo {
+  id: string;
+  note_id: string;
+  note_title: string;
+  folder_id: string | null;
+  note_version: number;
+  line: number;
+  raw: string;
+  raw_hash: string;
+  text: string;
+  done: boolean;
+  due: string | null;
+  remind: string | null;
+  remind_at: number | null;
+  done_date: string | null;
+  indent: number;
+  group: TodoGroup;
+}
+
+export interface BotStatus {
+  telegram: {
+    configured: boolean;
+    secret_configured: boolean;
+    bot_username: string | null;
+    webhook_url: string | null;
+    expected_webhook_url: string;
+    webhook_error: string | null;
+    bound: { title: string; bound_at: number | null } | null;
+  };
+  slack: {
+    commands_configured: boolean;
+    sender: "bot" | "webhook" | null;
+    request_url: string;
+    bound: { user_id: string; bound_at: number | null } | null;
+  };
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly data: unknown;
@@ -203,6 +242,31 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, { error: text.slice(0, 200) });
     return text;
   },
+
+  // To-dos (task items inside notes)
+  listTodos: (opts: { folderId?: string | null; done?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.folderId) qs.set("folder_id", opts.folderId);
+    if (opts.done) qs.set("done", "1");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ todos: Todo[]; today: string; timezone: string }>(`/api/todos${suffix}`);
+  },
+  addTodo: (text: string) =>
+    request<{ ok: boolean; line: string; note: { id: string; title: string; version: number } }>("/api/todos", { method: "POST", json: { text } }),
+  toggleTodo: (t: Pick<Todo, "note_id" | "line" | "raw">, done: boolean) =>
+    request<{ ok: boolean; note: { id: string; title: string; version: number }; raw: string }>("/api/todos/toggle", {
+      method: "POST",
+      json: { note_id: t.note_id, line: t.line, raw: t.raw, done },
+    }),
+
+  // Chat bots
+  botStatus: () => request<BotStatus>("/api/bots/status"),
+  botLinkCode: () => request<{ code: string; expires_at: number }>("/api/bots/link-code", { method: "POST" }),
+  registerTelegramWebhook: () =>
+    request<{ ok: boolean; url: string }>("/api/bots/telegram/webhook", { method: "POST" }),
+  unbindBot: (platform: "telegram" | "slack") =>
+    request<{ ok: boolean }>(`/api/bots/${platform}/binding`, { method: "DELETE" }),
+  testBots: () => request<{ ok: boolean; results: Record<string, boolean | null> }>("/api/bots/test", { method: "POST" }),
 
   // Backups
   getBackupConfigs: () =>
