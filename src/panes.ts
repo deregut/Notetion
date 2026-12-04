@@ -1,5 +1,5 @@
 import { signal } from "@preact/signals";
-import { isMobile, mobileView, setMobileView } from "./layout";
+import { isMobile, mainView, mobileView, setMobileView } from "./layout";
 
 /** Per-pane layout — each pane can independently be edit / split / preview. */
 export type PaneLayout = "edit" | "split" | "preview";
@@ -70,6 +70,7 @@ export function openNoteInActive(noteId: string): void {
   // Mobile shows a single editor: always use the left pane there.
   const target = leftPane.value.active || !dualPane.value || isMobile.value ? leftPane : rightPane;
   target.value = { ...target.value, noteId };
+  mainView.value = "editor"; // opening a note always shows the editor (leaves the To-do view)
   if (isMobile.value) setMobileView("editor");
 }
 

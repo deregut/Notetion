@@ -20,6 +20,10 @@
     "APP_VERSION": "0.1.0",
     // MCP / OAuth / API-key endpoints are disabled unless this is "true".
     "ENABLE_MCP_OAUTH": "false"
+    // Chat bots (optional, all secrets — set with `npx wrangler secret put <NAME>`):
+    //   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET          → Telegram bot + reminders
+    //   SLACK_SIGNING_SECRET (+ SLACK_BOT_TOKEN)             → Slack "/notetion" command + reminders
+    //   SLACK_WEBHOOK_URL                                    → Slack reminders only (incoming webhook)
   },
 
   "d1_databases": [
@@ -63,7 +67,8 @@
   ],
 
   "triggers": {
-    "crons": ["17 3 * * *", "0 */6 * * *"]
+    // "* * * * *" = to-do reminders (worker/reminders.ts CRON_REMINDERS); the others = cleanup + backups.
+    "crons": ["17 3 * * *", "0 */6 * * *", "* * * * *"]
   },
 
   "observability": {

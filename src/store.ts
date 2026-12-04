@@ -8,7 +8,21 @@ import type { Theme } from "./theme";
 import { cacheNoteLocally, enqueueNoteWrite, enqueueFolderWrite, syncPendingWrites } from "./sync";
 import { wipeCaches, wipeLocalData } from "./privacy";
 import { closeNote, leftPane, openNoteInActive, rightPane } from "./panes";
-import { mobileView } from "./layout";
+import { mainView, mobileView } from "./layout";
+import { startTodoWatcher, stopTodoWatcher, todoCounts } from "./todo-store";
+
+function startWatchers(): void {
+  // Reminders are scheduled on the server in the user's zone: default it to this device's zone once.
+  if (!settings.value.timezone) {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) void persistSettings({ timezone: tz }).catch(() => undefined);
+    } catch {
+      /* ignore */
+    }
+  }
+  startTodoWatcher(() => settings.value.todo_browser_notify === "1");
+}
 
 export const booting = signal(true);
 export const account = signal<Account | null>(null);
@@ -54,6 +68,7 @@ export async function boot(): Promise<void> {
     account.value = me.account;
     applySettings(me.settings);
     await refreshLists();
+    startWatchers();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       // Session gone: make sure no private API data lingers in CacheStorage.
@@ -73,6 +88,7 @@ export async function login(username: string, password: string): Promise<void> {
   account.value = res.account;
   applySettings(res.settings);
   await refreshLists();
+  startWatchers();
 }
 
 export async function logout(): Promise<void> {
@@ -97,6 +113,9 @@ export async function logout(): Promise<void> {
     activeNoteId.value = null;
     activeFolderId.value = null;
     trashMode.value = false;
+    stopTodoWatcher();
+    todoCounts.value = { overdue: 0, today: 0 };
+    mainView.value = "editor";
     // Do not leave the previous session's notes open in the editor panes.
     for (const id of [leftPane.value.noteId, rightPane.value.noteId]) if (id) closeNote(id);
     mobileView.value = "list";

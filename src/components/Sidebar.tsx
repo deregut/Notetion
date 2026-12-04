@@ -27,7 +27,8 @@ import { BackupManager } from "./BackupManager";
 import { SettingsPanel } from "./SettingsPanel";
 import { VersionNotices } from "./VersionNotices";
 import { Icon } from "./Icon";
-import { isMobile, setMobileView } from "../layout";
+import { isMobile, mainView, setMobileView } from "../layout";
+import { showTodos, todoCounts } from "../todo-store";
 
 /** On mobile, picking a scope in the menu jumps to the (filtered) notes list. */
 function showListOnMobile(): void {
@@ -82,6 +83,17 @@ export function Sidebar(props: SidebarProps) {
       </div>
 
       <div class="sidebar-scroll">
+      <nav class="folder-list todo-entry">
+        <button
+          class={!isMobile.value && mainView.value === "todos" ? "scope active" : "scope"}
+          onClick={() => showTodos()}
+        >
+          <Icon name="check" size={16} /> <span class="folder-name">{t("todos")}</span>
+          {todoCounts.value.overdue + todoCounts.value.today > 0 && (
+            <span class={`scope-badge ${todoCounts.value.overdue ? "danger" : ""}`}>{todoCounts.value.overdue + todoCounts.value.today}</span>
+          )}
+        </button>
+      </nav>
       <div class="section-label">
         <span>{t("folders")}</span>
         <button class="btn ghost tiny icon-btn" title={t("newFolder")} aria-label={t("newFolder")} onClick={() => setAddingFolder((v) => !v)}>

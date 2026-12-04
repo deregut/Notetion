@@ -73,6 +73,48 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "list_todos",
+    description:
+      "List to-dos (Markdown task items '- [ ] …' inside notes) grouped as overdue / today / upcoming / nodate, with their note, line, due date (📅) and reminder (⏰). Use the returned note_id + line + text with complete_todo.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        filter: { type: "string", enum: ["open", "overdue", "today", "upcoming", "nodate", "done", "all"], description: "Which to-dos (default open)" },
+        folder_id: str("Only to-dos in this folder"),
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "add_todo",
+    description:
+      "Add a to-do. Appends '- [ ] text 📅 date ⏰ time' to the given note, or to the user's to-do inbox note. Give due / remind explicitly, or put a natural date/time in the text (e.g. 'buy milk tomorrow 9am', '繳電費 12/10 下午3點'); times are in the user's time zone. A reminder is sent to the user's linked Telegram / Slack at the remind time.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: str("To-do text (may contain a natural date/time when due/remind are omitted)"),
+        due: str("Optional due date 'YYYY-MM-DD' or 'YYYY-MM-DD HH:mm'"),
+        remind: str("Optional reminder 'YYYY-MM-DD HH:mm'"),
+        note_id: str("Optional note to append to (default: the to-do inbox note)"),
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "complete_todo",
+    description: "Mark a to-do done (or not done) in its note. Pass note_id and line from list_todos; pass text too so the right item is ticked even if lines moved.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        note_id: str("Note id"),
+        line: int("0-based line number from list_todos"),
+        text: str("The to-do text from list_todos (safety check)"),
+        done: { type: "boolean", description: "true = done (default), false = reopen" },
+      },
+      required: ["note_id", "line"],
+    },
+  },
+  {
     name: "delete_note",
     description: "Move a note to the trash (restorable in the app for 30 days). Requires the 'delete' permission.",
     inputSchema: { type: "object", properties: { id: str("Note id") }, required: ["id"] },

@@ -5,6 +5,8 @@ import { newId, now } from "./util";
 import { keywordSearch } from "./fts";
 import { afterContentChange, notifySyncHub } from "./notes";
 import { CHUNK_SIZE, handleRpc, type RpcRequest, type ToolOutcome } from "./mcp-protocol";
+import { addTodoLine, listTodos, mutateNote, todoLineFromInput, userTimeZone } from "./todos";
+import { localParts, parseTodos, replaceLine, setTaskDone } from "./todo-parse.ts";
 
 /**
  * External (AI / tool) access to the notes, behind ENABLE_MCP_OAUTH=true and a Bearer API key
@@ -233,6 +235,76 @@ async function opListFolders(ctx: ApiCtx) {
 }
 
 // ---------------------------------------------------------------------------
+// To-dos
+// ---------------------------------------------------------------------------
+
+async function opListTodos(ctx: ApiCtx, filter: string, folderId: string) {
+  need(ctx, "read");
+  const f = filter || "open";
+  const res = await listTodos(ctx.env.DB, ctx.accountId, { folderId: folderId || null, includeDone: f === "done" || f === "all" });
+  const todos = res.todos.filter((t) => (f === "all" ? true : f === "open" ? !t.done : t.group === f));
+  return {
+    today: res.today,
+    timezone: res.timezone,
+    todos: todos.slice(0, 300).map((t) => ({
+      note_id: t.note_id,
+      note_title: t.note_title,
+      line: t.line,
+      text: t.text,
+      done: t.done,
+      due: t.due,
+      remind: t.remind,
+      group: t.group,
+    })),
+  };
+}
+
+async function opAddTodo(ctx: ApiCtx, args: Record<string, unknown>) {
+  need(ctx, "write");
+  const text = typeof args.text === "string" ? args.text.slice(0, 2000) : "";
+  const tz = await userTimeZone(ctx.env.DB, ctx.accountId);
+  const line = text.trim() ? todoLineFromInput(text, { due: args.due, remind: args.remind }, now(), tz) : null;
+  if (!line) throw new OpError("invalid_body", 400, "text is required");
+  const noteId = typeof args.note_id === "string" && args.note_id ? args.note_id : null;
+  const res = await addTodoLine(ctx.env, ctx.accountId, line, noteId, "api");
+  if (!res.ok) throw res.error === "not_found" ? new OpError("not_found", 404, `Note ${noteId} not found`) : new OpError("version_conflict", 409, "Note is busy; retry");
+  return { ok: true, note_id: res.note.id, note_title: res.note.title, line };
+}
+
+async function opCompleteTodo(ctx: ApiCtx, args: Record<string, unknown>) {
+  need(ctx, "write");
+  const noteId = typeof args.note_id === "string" ? args.note_id : "";
+  const line = typeof args.line === "number" ? args.line : Number(args.line);
+  const text = typeof args.text === "string" ? args.text.trim() : "";
+  const done = args.done !== false;
+  const tz = await userTimeZone(ctx.env.DB, ctx.accountId);
+  const today = localParts(now(), tz).date;
+  const res = await mutateNote(
+    ctx.env,
+    ctx.accountId,
+    noteId,
+    (content) => {
+      const todos = parseTodos(content);
+      let t = todos.find((x) => x.line === line && (!text || x.text === text));
+      if (!t && text) {
+        const hits = todos.filter((x) => x.text === text);
+        if (hits.length === 1) t = hits[0];
+      }
+      if (!t) return { error: "todo_moved" as const };
+      const next = setTaskDone(t.raw, done, today);
+      return { content: replaceLine(content, t.line, next), result: next };
+    },
+    "api",
+  );
+  if (!res.ok) {
+    if (res.error === "not_found") throw new OpError("not_found", 404, `Note ${noteId} not found`);
+    if (res.error === "todo_moved") throw new OpError("not_found", 404, "No matching to-do at that line; call list_todos again");
+    throw new OpError("version_conflict", 409, "Note is busy; retry");
+  }
+  return { ok: true, note_id: noteId, line: res.result };
+}
+
+// ---------------------------------------------------------------------------
 // MCP tools
 // ---------------------------------------------------------------------------
 
@@ -259,6 +331,12 @@ async function callTool(ctx: ApiCtx, name: string, args: Args): Promise<unknown>
       return opUpdateNote(ctx, argStr(args, "id"), { append: argStr(args, "text"), base_version: args.base_version });
     case "delete_note":
       return opDeleteNote(ctx, argStr(args, "id"));
+    case "list_todos":
+      return opListTodos(ctx, argStr(args, "filter"), argStr(args, "folder_id"));
+    case "add_todo":
+      return opAddTodo(ctx, args);
+    case "complete_todo":
+      return opCompleteTodo(ctx, args);
     default:
       return undefined;
   }

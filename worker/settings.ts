@@ -2,8 +2,28 @@ import { Hono } from "hono";
 import type { AppEnv } from "./auth";
 import { loadSettings, requireAuth } from "./auth";
 import { now } from "./util";
+import { validTimeZone } from "./todo-parse.ts";
+import { rebuildAllReminders } from "./reminder-index";
 
-const ALLOWED_KEYS = new Set(["locale", "theme", "accent", "seen_version"]);
+const ALLOWED_KEYS = new Set([
+  "locale",
+  "theme",
+  "accent",
+  "seen_version",
+  // To-dos & reminders
+  "timezone", // IANA zone, e.g. "Asia/Taipei"
+  "todo_digest_time", // "HH:mm" daily digest to the bound chat; "" = off
+  "todo_browser_notify", // "1" = browser notifications while the app is open
+  "todo_inbox_note_id", // note that receives quick-added to-dos
+]);
+
+/** Per-key validation; returns the value to store or null to skip it. */
+function cleanValue(key: string, value: string): string | null {
+  if (key === "timezone") return value && validTimeZone(value) === value ? value : null;
+  if (key === "todo_digest_time") return value === "" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : null;
+  if (key === "todo_browser_notify") return value === "1" || value === "0" ? value : null;
+  return value;
+}
 const VALUE_MAX = 4096;
 
 export const settingsRoutes = new Hono<AppEnv>();
@@ -24,8 +44,11 @@ settingsRoutes.put("/", async (c) => {
 
   const ts = now();
   const stmts: D1PreparedStatement[] = [];
-  for (const [key, value] of Object.entries(body)) {
-    if (!ALLOWED_KEYS.has(key) || typeof value !== "string" || value.length > VALUE_MAX) continue;
+  const before = await loadSettings(db, accountId);
+  for (const [key, raw] of Object.entries(body)) {
+    if (!ALLOWED_KEYS.has(key) || typeof raw !== "string" || raw.length > VALUE_MAX) continue;
+    const value = cleanValue(key, raw);
+    if (value === null) continue;
     stmts.push(
       db
         .prepare(
@@ -36,5 +59,10 @@ settingsRoutes.put("/", async (c) => {
     );
   }
   if (stmts.length > 0) await db.batch(stmts);
-  return c.json({ settings: await loadSettings(db, accountId) });
+  const after = await loadSettings(db, accountId);
+  // Reminder times are stored as UTC instants: a new time zone means re-indexing them.
+  if (after.timezone && after.timezone !== before.timezone) {
+    c.executionCtx.waitUntil(rebuildAllReminders(db, accountId, after.timezone).catch((err) => console.error("[settings] reminder rebuild", err)));
+  }
+  return c.json({ settings: after });
 });
